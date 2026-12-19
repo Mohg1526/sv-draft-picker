@@ -8,7 +8,7 @@ A turn-based draft tool for building Pokémon Scarlet/Violet teams with a friend
 - Classic, Region Wheel, Type Wheel (each player has their own wheel, repeats optional)
 - Secret Abilities (random abilities shown in a private window)
 - Ability Swap (take an ability from the Pokémon you passed on)
-- Mystery Box: the Pokémon stays hidden until you pick; the clue is its types, the game it first appeared in (DLC Pokémon count as the main game), or both
+- Mystery Box: the Pokémon stays hidden until you pick; the clue is its types, the game it first appeared in (DLC Pokémon count as the main game), both, or only its base stats (Stat Line)
 - Stat Budget, rerolls, and filters for legendaries, paradox Pokémon, evolution stage and more
 
 ## Online play

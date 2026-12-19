@@ -53,6 +53,7 @@ const MODES = [
   { id: 'secret', name: 'Secret Abilities', desc: 'Each option rolls three random abilities. Pick a Pokémon, then choose one of its three.', set: { pool: 'any', abilityRule: 'secret', mystery: false, budget: 0 } },
   { id: 'leftover', name: 'Ability Swap', desc: 'Pick one, then give it an ability from one of the two you passed on.', set: { pool: 'any', abilityRule: 'leftover', mystery: false, budget: 0 } },
   { id: 'mystery', name: 'Mystery Box', desc: 'Only the types are shown. The Pokémon is revealed after you pick.', set: { pool: 'any', abilityRule: 'normal', mystery: true, mysteryClue: 'types', budget: 0 } },
+  { id: 'stats', name: 'Stat Line', desc: 'Only the base stats are shown. Guess what it is and pick.', set: { pool: 'any', abilityRule: 'normal', mystery: true, mysteryClue: 'stats', budget: 0 } },
   { id: 'debut', name: 'Debut Game', desc: 'Only the game each Pokémon first appeared in is shown. Pick from that.', set: { pool: 'any', abilityRule: 'normal', mystery: true, mysteryClue: 'game', budget: 0 } },
   { id: 'budget', name: 'Stat Budget', desc: 'Every team has a total base-stat budget. Strong picks cost you later.', set: { pool: 'any', abilityRule: 'normal', mystery: false, budget: 3800 } },
 ];
@@ -464,7 +465,7 @@ function renderSetup() {
         <div class="row"><label><input type="checkbox" name="mystery"> Mystery Box (the Pokémon stays hidden until picked)</label></div>
         <div class="row mysteryonly"><label>Clue <select name="mysteryClue">
           <option value="types">Types only</option><option value="game">Game it first appeared in</option>
-          <option value="both">Types and game</option></select></label></div>
+          <option value="both">Types and game</option><option value="stats">Base stats only</option></select></label></div>
         <div class="row mysteryonly"><label><input type="checkbox" name="mysteryReveal"> After you pick, see what the other options were (only you)</label></div>
         <p class="hint" id="myst-hide-hint">With Mystery Box on, each player's picks stay hidden from the other until "Reveal teams".</p>
         <div class="row"><label>Rerolls per player <input type="number" name="rerolls" min="0" max="10"></label></div>
@@ -560,8 +561,8 @@ function render() {
   if (s.pool !== 'any') tags.push(s.repeatWheel ? 'Repeats on' : 'No repeats');
   if (s.abilityRule === 'secret' && s.mode !== 'secret') tags.push('Secret abilities');
   if (s.abilityRule === 'leftover' && s.mode !== 'leftover') tags.push('Ability swap');
-  if (s.mystery && !['mystery', 'debut'].includes(s.mode)) tags.push('Mystery');
-  if (s.mystery) tags.push({ types: 'Clue: types', game: 'Clue: debut game', both: 'Clue: types + game' }[s.mysteryClue || 'types']);
+  if (s.mystery && !['mystery', 'debut', 'stats'].includes(s.mode)) tags.push('Mystery');
+  if (s.mystery) tags.push({ types: 'Clue: types', game: 'Clue: debut game', both: 'Clue: types + game', stats: 'Clue: base stats' }[s.mysteryClue || 'types']);
   if (s.budget) tags.push(`Budget ${s.budget}`);
   if (s.online) tags.push('Online');
   if (anyHidden()) tags.push(s.online ? 'Picks hidden from each other' : hideRule(s) === 'both' ? 'Hidden picks' : `${state.players[1].name}'s picks hidden`);
@@ -647,12 +648,16 @@ function offerHTML() {
     const p = BY_PID.get(o.pid);
     const myst = s.mystery && (state.phase === 'offer' || !mine || (s.mysteryReveal === false && i !== state.picked));
     const clue = s.mysteryClue || 'types';
+    const showTypes = !myst || clue === 'types' || clue === 'both';
+    const showGame = myst && (clue === 'game' || clue === 'both');
+    const showStats = myst && clue === 'stats';
     const chosen = showPicked && state.picked === i, faded = showPicked && state.picked != null && !chosen;
     return `<div class="card ${chosen ? 'chosen' : ''} ${faded ? 'faded' : ''}">
-      ${myst ? `<div class="art mystery-art" style="${clue === 'game' ? '' : mysteryBg(p.types)}"><span>?</span></div>` : `<div class="art">${imgTag(p.pid)}</div>`}
+      ${myst ? `<div class="art mystery-art ${showStats ? 'short' : ''}" style="${showTypes ? mysteryBg(p.types) : ''}"><span>?</span></div>` : `<div class="art">${imgTag(p.pid)}</div>`}
       <div class="meta"><div class="name">${myst ? `Mystery ${i + 1}` : esc(p.name)}</div>${myst ? '' : `<span class="bst">BST ${p.bst}</span>`}</div>
-      ${myst && clue === 'game' ? '' : `<div class="types">${p.types.map(typeChip).join('')}</div>`}
-      ${myst && clue !== 'types' ? `<div class="debut">First appeared in<b>${esc(gameName(p))}</b></div>` : ''}
+      ${showTypes ? `<div class="types">${p.types.map(typeChip).join('')}</div>` : ''}
+      ${showGame ? `<div class="debut">First appeared in<b>${esc(gameName(p))}</b></div>` : ''}
+      ${showStats ? `<div class="stat-clue">${statsHTML(p)}</div>` : ''}
       ${s.abilityRule === 'secret' && !myst && state.phase === 'offer' ? `<div class="secret-note">${randList(o).length > 1 ? `${randList(o).length} random abilities` : 'A random ability'}, revealed after you pick</div>` : ''}
       ${myst ? '' : detailsHTML(p, { noAbilities: s.abilityRule === 'secret', open: offerStatsOpen })}
       ${choosing ? `<button class="primary pick" data-pick="${i}">Pick ${myst ? `option ${i + 1}` : esc(p.name)}</button>` : ''}
@@ -784,22 +789,23 @@ function drawWheel(i, items, angle, winner = -1) {
   ctx.fillStyle = '#0c0d13'; ctx.fill();
   ctx.lineWidth = S * 0.008; ctx.strokeStyle = '#3d4258'; ctx.stroke();
   items.forEach((it, k) => {
-    const a0 = -Math.PI / 2 + k * seg + angle;
+    const a0 = k * seg + angle; // the pointer is at 3 o'clock (angle 0)
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, a0, a0 + seg); ctx.closePath();
     const g = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R);
     g.addColorStop(0, lighten(it.color, 0.28)); g.addColorStop(1, it.color);
     ctx.fillStyle = g; ctx.fill();
     if (winner >= 0 && k !== winner) { ctx.fillStyle = 'rgba(8,9,14,.6)'; ctx.fill(); }
     ctx.lineWidth = S * 0.004; ctx.strokeStyle = 'rgba(12,13,19,.85)'; ctx.stroke();
-    // label: reads outward on the right half, flipped on the left half so it is never upside down
-    const mid = a0 + seg / 2, flip = Math.cos(mid) < -0.02;
+    // label: fixed to its slot, reading from the centre out, so it turns with the wheel and never jumps.
+    // The pointer is on the right, so the winning label ends up level and easy to read.
+    const mid = a0 + seg / 2;
     const maxLen = R * 0.6, maxH = Math.min(S * 0.055, 2 * Math.sin(seg / 2) * R * 0.62 * 0.78);
-    ctx.save(); ctx.translate(cx, cy); ctx.rotate(flip ? mid + Math.PI : mid);
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(mid);
     let fs = maxH; ctx.font = `800 ${fs}px "Segoe UI", system-ui, sans-serif`;
     const w = ctx.measureText(it.label).width;
     if (w > maxLen) { fs *= maxLen / w; ctx.font = `800 ${fs}px "Segoe UI", system-ui, sans-serif`; }
-    ctx.textBaseline = 'middle'; ctx.textAlign = flip ? 'left' : 'right';
-    const x = flip ? -R * 0.9 : R * 0.9;
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+    const x = R * 0.9;
     ctx.lineJoin = 'round'; ctx.lineWidth = fs * 0.22; ctx.strokeStyle = 'rgba(0,0,0,.45)';
     ctx.strokeText(it.label, x, 0);
     ctx.fillStyle = winner >= 0 && k !== winner ? 'rgba(255,255,255,.5)' : '#fff';
@@ -808,7 +814,7 @@ function drawWheel(i, items, angle, winner = -1) {
   });
   // pegs on the rim between slots
   for (let k = 0; k < n; k++) {
-    const b = -Math.PI / 2 + k * seg + angle, pr = R + S * 0.015;
+    const b = k * seg + angle, pr = R + S * 0.015;
     ctx.beginPath(); ctx.arc(cx + Math.cos(b) * pr, cy + Math.sin(b) * pr, S * 0.008, 0, Math.PI * 2);
     ctx.fillStyle = '#d9dbe6'; ctx.fill();
   }
@@ -821,12 +827,12 @@ function drawWheel(i, items, angle, winner = -1) {
   hg.addColorStop(0, '#3a3f55'); hg.addColorStop(1, '#15161f');
   ctx.beginPath(); ctx.arc(cx, cy, hr, 0, Math.PI * 2); ctx.fillStyle = hg; ctx.fill();
   ctx.lineWidth = S * 0.01; ctx.strokeStyle = '#e8e9f0'; ctx.stroke();
-  // pointer at the top, pointing down into the wheel
-  const pw = S * 0.045, top = S * 0.012, tip = cy - R + S * 0.05;
+  // pointer on the right edge, pointing left into the wheel
+  const pw = S * 0.045, edge = S - S * 0.012, tip = cx + R - S * 0.05;
   ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = S * 0.015; ctx.shadowOffsetY = S * 0.004;
-  ctx.beginPath(); ctx.moveTo(cx - pw, top); ctx.lineTo(cx + pw, top); ctx.lineTo(cx, tip); ctx.closePath();
+  ctx.beginPath(); ctx.moveTo(edge, cy - pw); ctx.lineTo(edge, cy + pw); ctx.lineTo(tip, cy); ctx.closePath();
   ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.restore();
-  ctx.beginPath(); ctx.arc(cx, top + pw * 0.55, pw * 0.32, 0, Math.PI * 2); ctx.fillStyle = '#f2564b'; ctx.fill();
+  ctx.beginPath(); ctx.arc(edge - pw * 0.55, cy, pw * 0.32, 0, Math.PI * 2); ctx.fillStyle = '#f2564b'; ctx.fill();
 }
 // redraw at the new size when the window changes
 let resizeTimer = null;
@@ -838,7 +844,7 @@ function doSpin() {
   const target = rand(items.length), seg = TAU / items.length;
   const jitter = (rand(1000) / 1000 - 0.5) * seg * 0.7;
   const start = pl.lastAngle || 0;
-  // segment k sits under the top pointer when angle = -(k + .5) * seg
+  // segment k sits under the pointer when angle = -(k + .5) * seg
   let end = -(target + 0.5) * seg + jitter;
   end = end - TAU * Math.ceil((end - start) / TAU) - TAU * (5 + rand(3));
   snapshot();
@@ -911,7 +917,7 @@ function renderPrivate() {
     state.offer.forEach((o, i) => {
       const p = BY_PID.get(o.pid);
       const clue = s.mysteryClue || 'types';
-      const hint = [clue !== 'game' ? p.types.map(cap).join('/') : '', clue !== 'types' ? gameName(p) : ''].filter(Boolean).join(', ');
+      const hint = clue === 'stats' ? `BST ${p.bst}` : [clue !== 'game' ? p.types.map(cap).join('/') : '', clue !== 'types' ? gameName(p) : ''].filter(Boolean).join(', ');
       const label = s.mystery ? `Mystery ${i + 1} (${esc(hint)})` : esc(p.name);
       h += `<div class="o">${s.mystery ? '' : imgTag(p.pid)}<div><b>${label}</b><div class="d">Random abilities show here after you pick</div></div></div>`;
     });

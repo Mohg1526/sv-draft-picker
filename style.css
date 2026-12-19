@@ -174,3 +174,7 @@ textarea.export { width: 100%; min-height: 220px; background: var(--panel-2); co
 .reveal-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
   background: #1d2a22; border: 1px solid #2f6b47; border-radius: var(--radius); padding: 12px 16px; margin-bottom: 14px; }
 .reveal-bar b { font-size: 17px; }
+
+.card .art.mystery-art.short { aspect-ratio: 2.2; }
+.card .art.mystery-art.short span { font-size: 64px; }
+.stat-clue { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; }
