@@ -26,6 +26,17 @@ const TYPE_COLORS = {
   dark: '#705848', steel: '#a8a8c0', fairy: '#e090c0',
 };
 const TYPES = Object.keys(TYPE_COLORS);
+// The game each Pokémon first appeared in (PokeAPI version group id -> name)
+const GAME_NAMES = {
+  1: 'Red & Blue', 2: 'Yellow', 3: 'Gold & Silver', 4: 'Crystal', 5: 'Ruby & Sapphire', 6: 'Emerald',
+  7: 'FireRed & LeafGreen', 8: 'Diamond & Pearl', 9: 'Platinum', 10: 'HeartGold & SoulSilver',
+  11: 'Black & White', 12: 'Colosseum', 13: 'XD', 14: 'Black 2 & White 2', 15: 'X & Y',
+  16: 'Omega Ruby & Alpha Sapphire', 17: 'Sun & Moon', 18: 'Ultra Sun & Ultra Moon',
+  19: "Let's Go, Pikachu! & Let's Go, Eevee!", 20: 'Sword & Shield', 21: 'Sword & Shield: The Isle of Armor',
+  22: 'Sword & Shield: The Crown Tundra', 23: 'Brilliant Diamond & Shining Pearl', 24: 'Legends: Arceus',
+  25: 'Scarlet & Violet', 26: 'Scarlet & Violet: The Teal Mask', 27: 'Scarlet & Violet: The Indigo Disk',
+};
+const gameName = p => GAME_NAMES[p.debut] || 'Unknown';
 const STAT_LABELS = [['hp', 'HP'], ['atk', 'Atk'], ['def', 'Def'], ['spa', 'SpA'], ['spd', 'SpD'], ['spe', 'Spe']];
 
 // Abilities that only work on the Pokemon they belong to (form changes etc.). Never handed out at random.
@@ -40,7 +51,8 @@ const MODES = [
   { id: 'type', name: 'Type Wheel', desc: 'Spin your type wheel, then pick from three Pokémon of that type.', set: { pool: 'type', abilityRule: 'normal', mystery: false, budget: 0 } },
   { id: 'secret', name: 'Secret Abilities', desc: 'Each option gets a random ability, shown only in the private window.', set: { pool: 'any', abilityRule: 'secret', mystery: false, budget: 0 } },
   { id: 'leftover', name: 'Ability Swap', desc: 'Pick one, then give it an ability from one of the two you passed on.', set: { pool: 'any', abilityRule: 'leftover', mystery: false, budget: 0 } },
-  { id: 'mystery', name: 'Mystery Box', desc: 'Only the types are shown. The Pokémon is revealed after you pick.', set: { pool: 'any', abilityRule: 'normal', mystery: true, budget: 0 } },
+  { id: 'mystery', name: 'Mystery Box', desc: 'Only the types are shown. The Pokémon is revealed after you pick.', set: { pool: 'any', abilityRule: 'normal', mystery: true, mysteryClue: 'types', budget: 0 } },
+  { id: 'debut', name: 'Debut Game', desc: 'Only the game each Pokémon first appeared in is shown. Pick from that.', set: { pool: 'any', abilityRule: 'normal', mystery: true, mysteryClue: 'game', budget: 0 } },
   { id: 'budget', name: 'Stat Budget', desc: 'Every team has a total base-stat budget. Strong picks cost you later.', set: { pool: 'any', abilityRule: 'normal', mystery: false, budget: 3800 } },
 ];
 
@@ -48,7 +60,7 @@ const DEFAULTS = {
   mode: 'classic', players: 2, p1: 'Me', p2: 'Opponent', first: 'p1', picks: 8, choices: 3,
   pool: 'any', repeatWheel: false, hisuiSlot: false,
   abilityRule: 'normal', banBroken: false,
-  mystery: false, rerolls: 0, budget: 0,
+  mystery: false, mysteryClue: 'types', rerolls: 0, budget: 0,
   legendary: false, mythical: false, paradox: true, ultraBeast: true, stage: 'any', noDupes: true, hidePicks: 'p2',
 };
 
@@ -358,7 +370,10 @@ function renderSetup() {
         <p class="hint warn secretonly p2only">With both players on one screen, the private window shows both players' secrets. For real secrets, each of you should run your own copy in "Just me" mode.</p>
       </fieldset>
       <fieldset><legend>Extra twists</legend>
-        <div class="row"><label><input type="checkbox" name="mystery"> Mystery Box (only types shown until picked)</label></div>
+        <div class="row"><label><input type="checkbox" name="mystery"> Mystery Box (the Pokémon stays hidden until picked)</label></div>
+        <div class="row mysteryonly"><label>Clue <select name="mysteryClue">
+          <option value="types">Types only</option><option value="game">Game it first appeared in</option>
+          <option value="both">Types and game</option></select></label></div>
         <div class="row"><label>Rerolls per player <input type="number" name="rerolls" min="0" max="10"></label></div>
         <div class="row"><label>Base-stat budget per team <input type="number" name="budget" min="0" step="100" style="width:90px"></label><span class="muted">0 = off</span></div>
         <p class="hint">Budget: the team's base-stat totals added together can't go over this. Around 3800 for 8 Pokémon keeps things tight.</p>
@@ -407,6 +422,7 @@ function renderSetup() {
     form.querySelectorAll('.p2only').forEach(e => e.classList.toggle('hidden', v.players !== 2));
     form.querySelectorAll('.localonly').forEach(e => { if (v.online) e.classList.add('hidden'); });
     form.querySelectorAll('.netonly').forEach(e => e.classList.toggle('hidden', !v.online));
+    form.querySelectorAll('.mysteryonly').forEach(e => e.classList.toggle('hidden', !v.mystery));
     $('#btn-start').textContent = v.online ? 'Host online game' : 'Start draft';
     form.querySelectorAll('.wheelonly').forEach(e => e.classList.toggle('hidden', v.pool === 'any'));
     form.querySelectorAll('.regiononly').forEach(e => e.classList.toggle('hidden', v.pool !== 'region'));
@@ -449,7 +465,8 @@ function render() {
   if (s.pool !== 'any') tags.push(s.repeatWheel ? 'Repeats on' : 'No repeats');
   if (s.abilityRule === 'secret' && s.mode !== 'secret') tags.push('Secret abilities');
   if (s.abilityRule === 'leftover' && s.mode !== 'leftover') tags.push('Ability swap');
-  if (s.mystery && s.mode !== 'mystery') tags.push('Mystery');
+  if (s.mystery && !['mystery', 'debut'].includes(s.mode)) tags.push('Mystery');
+  if (s.mystery) tags.push({ types: 'Clue: types', game: 'Clue: debut game', both: 'Clue: types + game' }[s.mysteryClue || 'types']);
   if (s.budget) tags.push(`Budget ${s.budget}`);
   if (s.online) tags.push('Online');
   if (anyHidden()) tags.push(s.online ? 'Picks hidden from each other' : s.hidePicks === 'both' ? 'Hidden picks' : `${state.players[1].name}'s picks hidden`);
@@ -524,11 +541,13 @@ function offerHTML() {
   const cards = state.offer.map((o, i) => {
     const p = BY_PID.get(o.pid);
     const myst = s.mystery && state.phase === 'offer';
+    const clue = s.mysteryClue || 'types';
     const chosen = showPicked && state.picked === i, faded = showPicked && state.picked != null && !chosen;
     return `<div class="card ${chosen ? 'chosen' : ''} ${faded ? 'faded' : ''}">
-      ${myst ? `<div class="art mystery-art" style="${mysteryBg(p.types)}"><span>?</span></div>` : `<div class="art">${imgTag(p.pid)}</div>`}
+      ${myst ? `<div class="art mystery-art" style="${clue === 'game' ? '' : mysteryBg(p.types)}"><span>?</span></div>` : `<div class="art">${imgTag(p.pid)}</div>`}
       <div class="meta"><div class="name">${myst ? `Mystery ${i + 1}` : esc(p.name)}</div>${myst ? '' : `<span class="bst">BST ${p.bst}</span>`}</div>
-      <div class="types">${p.types.map(typeChip).join('')}</div>
+      ${myst && clue === 'game' ? '' : `<div class="types">${p.types.map(typeChip).join('')}</div>`}
+      ${myst && clue !== 'types' ? `<div class="debut">First appeared in<b>${esc(gameName(p))}</b></div>` : ''}
       ${s.abilityRule === 'secret' && !myst ? `<div class="secret-note">Random ability: ${s.online && !mine ? 'hidden' : isHidden(state.turn) ? `<b>${esc(abilName(o.rand))}</b> · ${esc(abilDesc(o.rand))}` : 'see private window'}</div>` : ''}
       ${myst ? '' : detailsHTML(p, { noAbilities: s.abilityRule === 'secret', open: offerStatsOpen })}
       ${choosing ? `<button class="primary pick" data-pick="${i}">Pick ${myst ? `option ${i + 1}` : esc(p.name)}</button>` : ''}
@@ -722,7 +741,9 @@ function renderPrivate() {
     h += `<h2>${esc(pl.name)}'s options right now</h2>`;
     state.offer.forEach((o, i) => {
       const p = BY_PID.get(o.pid);
-      const label = s.mystery ? `Mystery ${i + 1} (${p.types.map(cap).join('/')})` : esc(p.name);
+      const clue = s.mysteryClue || 'types';
+      const hint = [clue !== 'game' ? p.types.map(cap).join('/') : '', clue !== 'types' ? gameName(p) : ''].filter(Boolean).join(', ');
+      const label = s.mystery ? `Mystery ${i + 1} (${esc(hint)})` : esc(p.name);
       h += `<div class="o">${s.mystery ? '' : imgTag(p.pid)}<div><b>${label}</b><div>Ability: <span class="ab">${esc(abilName(o.rand))}</span></div><div class="d">${esc(abilDesc(o.rand))}</div></div></div>`;
     });
   } else if (state.phase === 'spin') {

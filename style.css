@@ -165,3 +165,6 @@ textarea.export { width: 100%; min-height: 220px; background: var(--panel-2); co
 .lobby .code { font: 700 46px/1.1 Consolas, monospace; letter-spacing: .18em; color: #fff; background: var(--panel-2);
   border-radius: 10px; padding: 14px; margin: 10px 0 14px; user-select: all; }
 .lobby .status { font-weight: 600; }
+
+.debut { font-size: 13px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.debut b { display: block; color: var(--text); font-size: 16px; }

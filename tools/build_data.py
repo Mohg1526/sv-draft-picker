@@ -40,10 +40,13 @@ for r in rows('pokemon_abilities'):
     pabil[r['pokemon_id']].append((int(r['slot']), r['ability_id'], r['is_hidden'] == '1'))
 
 # form display names: pokemon id -> default form id -> english pokemon_name
-form_of = {}
+form_of, debut_vg = {}, {}
 for r in rows('pokemon_forms'):
     if r['is_default'] == '1':
         form_of[r['pokemon_id']] = r['id']
+        debut_vg[r['pokemon_id']] = int(r['introduced_in_version_group_id'])
+# PokeAPI files Gen 1 under the Japanese Red/Green; show the worldwide Red/Blue instead
+VG_FIX = {28: 1, 29: 1}
 form_name = {}
 for r in rows('pokemon_form_names'):
     if r['local_language_id'] == EN:
@@ -100,6 +103,7 @@ def build(pid, name):
         'types': [t for _, t in sorted(ptypes[pid])],
         'stats': pstats[pid],
         'abilities': abil_list(pid),
+        'debut': VG_FIX.get(debut_vg.get(pid), debut_vg.get(pid)),
     }
 
 def display_name(pid):
@@ -161,6 +165,14 @@ for e in entries:
     if str(e['sid']) in REGIONAL_ONLY_EVO and not e.get('regional'):
         e['final'] = True
 
+# PokeAPI has no Sword/Shield DLC debuts; set them by hand (21 = Isle of Armor, 22 = Crown Tundra)
+DLC_DEBUT = {'Kubfu': 21, 'Urshifu': 21, 'Galarian Slowbro': 21,
+             'Regieleki': 22, 'Regidrago': 22, 'Glastrier': 22, 'Spectrier': 22, 'Calyrex': 22,
+             'Galarian Slowking': 22, 'Galarian Articuno': 22, 'Galarian Zapdos': 22, 'Galarian Moltres': 22}
+for e in entries:
+    if e['name'] in DLC_DEBUT:
+        e['debut'] = DLC_DEBUT[e['name']]
+
 entries.sort(key=lambda e: (e['sid'], e.get('regional', False), e['pid']))
 
 used_abilities = set()
@@ -189,3 +201,5 @@ print('legend', sum(e['legendary'] for e in entries), 'myth', sum(e['mythical'] 
       'final', sum(e['final'] for e in entries))
 print([e['name'] for e in entries if e.get('regional')])
 print([e['name'] for e in entries if e.get('forms')])
+print(Counter(e['debut'] for e in entries))
+print({e['name']: e['debut'] for e in entries if e['name'] in ('Togepi','Poipole','Wyrdeer','Ogerpon','Meltan','Bloodmoon Ursaluna','Alolan Vulpix','Galarian Articuno','Hisuian Zorua','Paldean Wooper','Pikachu','Munchlax','Rotom','Zarude','Calyrex','Archaludon','Pecharunt','Deoxys','Kubfu','Mimikyu')})
