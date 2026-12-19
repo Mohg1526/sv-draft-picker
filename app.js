@@ -32,9 +32,10 @@ const GAME_NAMES = {
   7: 'FireRed & LeafGreen', 8: 'Diamond & Pearl', 9: 'Platinum', 10: 'HeartGold & SoulSilver',
   11: 'Black & White', 12: 'Colosseum', 13: 'XD', 14: 'Black 2 & White 2', 15: 'X & Y',
   16: 'Omega Ruby & Alpha Sapphire', 17: 'Sun & Moon', 18: 'Ultra Sun & Ultra Moon',
-  19: "Let's Go, Pikachu! & Let's Go, Eevee!", 20: 'Sword & Shield', 21: 'Sword & Shield: The Isle of Armor',
-  22: 'Sword & Shield: The Crown Tundra', 23: 'Brilliant Diamond & Shining Pearl', 24: 'Legends: Arceus',
-  25: 'Scarlet & Violet', 26: 'Scarlet & Violet: The Teal Mask', 27: 'Scarlet & Violet: The Indigo Disk',
+  19: "Let's Go, Pikachu! & Let's Go, Eevee!", 20: 'Sword & Shield', 23: 'Brilliant Diamond & Shining Pearl',
+  24: 'Legends: Arceus', 25: 'Scarlet & Violet',
+  // DLC debuts count as the base game, so the clue doesn't give away that it's a DLC Pokémon
+  21: 'Sword & Shield', 22: 'Sword & Shield', 26: 'Scarlet & Violet', 27: 'Scarlet & Violet',
 };
 const gameName = p => GAME_NAMES[p.debut] || 'Unknown';
 const STAT_LABELS = [['hp', 'HP'], ['atk', 'Atk'], ['def', 'Def'], ['spa', 'SpA'], ['spd', 'SpD'], ['spe', 'Spe']];
