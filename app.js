@@ -528,7 +528,7 @@ function offerHTML() {
       <div class="meta"><div class="name">${myst ? '???' : esc(p.name)}</div><span class="bst">BST ${p.bst}</span></div>
       ${myst ? '<div class="types"><span class="tag">types hidden</span></div>' : `<div class="types">${p.types.map(typeChip).join('')}</div>`}
       ${s.abilityRule === 'secret' && !myst ? `<div class="secret-note">Random ability: ${s.online && !mine ? 'hidden' : isHidden(state.turn) ? `<b>${esc(abilName(o.rand))}</b> · ${esc(abilDesc(o.rand))}` : 'see private window'}</div>` : ''}
-      ${detailsHTML(p, { mystery: myst, noAbilities: s.abilityRule === 'secret' })}
+      ${detailsHTML(p, { mystery: myst, noAbilities: s.abilityRule === 'secret', open: offerStatsOpen })}
       ${choosing ? `<button class="primary pick" data-pick="${i}">Pick ${myst ? `option ${i + 1}` : esc(p.name)}</button>` : ''}
     </div>`;
   }).join('');
@@ -588,6 +588,16 @@ function bindDraft() {
   on('btn-export', showExport);
   on('btn-again', () => act('again'));
 }
+// Opening or closing the stats on one option does the same for all of them,
+// and they stay that way for the next set of options.
+let offerStatsOpen = false;
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if (!(d instanceof HTMLDetailsElement) || !d.closest('.offer')) return;
+  offerStatsOpen = d.open;
+  document.querySelectorAll('.offer details.more').forEach(x => { if (x.open !== d.open) x.open = d.open; });
+}, true);
+
 // Delegated: form tabs inside details
 document.addEventListener('click', e => {
   const b = e.target.closest('.form-tabs button');
