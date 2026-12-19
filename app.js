@@ -49,7 +49,7 @@ const MODES = [
   { id: 'classic', name: 'Classic', desc: 'Three random Pokémon, pick one.', set: { pool: 'any', abilityRule: 'normal', mystery: false, budget: 0 } },
   { id: 'region', name: 'Region Wheel', desc: 'Spin your region wheel, then pick from three Pokémon from that region.', set: { pool: 'region', abilityRule: 'normal', mystery: false, budget: 0 } },
   { id: 'type', name: 'Type Wheel', desc: 'Spin your type wheel, then pick from three Pokémon of that type.', set: { pool: 'type', abilityRule: 'normal', mystery: false, budget: 0 } },
-  { id: 'secret', name: 'Secret Abilities', desc: 'Each option gets a random ability, shown only in the private window.', set: { pool: 'any', abilityRule: 'secret', mystery: false, budget: 0 } },
+  { id: 'secret', name: 'Secret Abilities', desc: 'Each option rolls three random abilities, shown only in the private window. Pick a Pokémon, then one of its three.', set: { pool: 'any', abilityRule: 'secret', mystery: false, budget: 0 } },
   { id: 'leftover', name: 'Ability Swap', desc: 'Pick one, then give it an ability from one of the two you passed on.', set: { pool: 'any', abilityRule: 'leftover', mystery: false, budget: 0 } },
   { id: 'mystery', name: 'Mystery Box', desc: 'Only the types are shown. The Pokémon is revealed after you pick.', set: { pool: 'any', abilityRule: 'normal', mystery: true, mysteryClue: 'types', budget: 0 } },
   { id: 'debut', name: 'Debut Game', desc: 'Only the game each Pokémon first appeared in is shown. Pick from that.', set: { pool: 'any', abilityRule: 'normal', mystery: true, mysteryClue: 'game', budget: 0 } },
@@ -59,7 +59,7 @@ const MODES = [
 const DEFAULTS = {
   mode: 'classic', players: 2, p1: 'Me', p2: 'Opponent', first: 'p1', picks: 8, choices: 3,
   pool: 'any', repeatWheel: false, hisuiSlot: false,
-  abilityRule: 'normal', banBroken: false,
+  abilityRule: 'normal', banBroken: false, secretCount: 3,
   mystery: false, mysteryClue: 'types', mysteryReveal: true, rerolls: 0, budget: 0,
   legendary: false, mythical: false, paradox: true, ultraBeast: true, stage: 'any', noDupes: true, hidePicks: 'p2',
 };
@@ -174,7 +174,8 @@ function makeOffer() {
   }
   if (s.abilityRule === 'secret') {
     const ap = abilityPool(s);
-    offer.forEach(o => { o.rand = ap[rand(ap.length)]; });
+    const k = Math.max(1, Math.min(4, s.secretCount || 3));
+    offer.forEach(o => { o.rand = shuffle(ap).slice(0, k); }); // k different abilities per option
   }
   state.offer = offer;
   state.phase = 'offer';
@@ -205,7 +206,16 @@ function pick(i) {
   state.picked = i;
   if (state.settings.abilityRule === 'leftover' && state.offer.length > 1) { state.phase = 'ability'; save(); render(); return; }
   const o = state.offer[i];
-  finishPick(o.rand != null ? { ability: o.rand, secret: true } : { ability: null });
+  const r = randList(o);
+  if (r.length > 1) { state.phase = 'secretAbility'; save(); render(); return; } // choose one of its random abilities
+  finishPick(r.length ? { ability: r[0], secret: true } : { ability: null });
+}
+// an option's random abilities (older saves stored a single one)
+const randList = o => o.rand == null ? [] : Array.isArray(o.rand) ? o.rand : [o.rand];
+function chooseSecret(k) {
+  const r = randList(state.offer[state.picked]);
+  if (r[k] == null) return;
+  finishPick({ ability: r[k], secret: true });
 }
 function chooseLeftover(aid, fromPid) { finishPick({ ability: aid, from: fromPid }); }
 function finishPick(extra) {
@@ -257,7 +267,7 @@ function skipEmpty() {
 
 // Every change to the draft goes through act(). Online, the guest sends it to the host,
 // the host applies it and sends the new state back, so both screens stay identical.
-const TURN_ACTIONS = new Set(['pick', 'leftover', 'spin', 'reroll', 'skip', 'curtain', 'continue']);
+const TURN_ACTIONS = new Set(['pick', 'leftover', 'secret', 'spin', 'reroll', 'skip', 'curtain', 'continue']);
 function act(type, args = {}) {
   const a = { type, ...args };
   if (net && net.role === 'guest') { netSend({ type: 'action', action: a }); return; }
@@ -269,6 +279,7 @@ function applyAction(a, from) {
   switch (a.type) {
     case 'pick': if (state.offer[a.i]) pick(a.i); break;
     case 'leftover': if (state.phase === 'ability') chooseLeftover(+a.aid, +a.src); break;
+    case 'secret': if (state.phase === 'secretAbility') chooseSecret(+a.k); break;
     case 'spin': doSpin(); break;
     case 'reroll': reroll(); break;
     case 'continue': if (state.phase === 'reveal') advance(); break;
@@ -372,6 +383,7 @@ function renderSetup() {
           <label><input type="radio" name="abilityRule" value="secret"> Secret random ability (private window)</label>
           <label><input type="radio" name="abilityRule" value="leftover"> Take an ability from the ones you passed on</label>
         </div>
+        <div class="row secretonly"><label>Random abilities per option <input type="number" name="secretCount" min="1" max="4"></label></div>
         <div class="row secretonly"><label><input type="checkbox" name="banBroken"> No game-breaking abilities</label></div>
         <p class="hint secretonly">Banned when ticked: ${BROKEN.join(', ')}. Form-change abilities (Disguise, Zen Mode and so on) are never handed out.</p>
         <p class="hint warn secretonly p2only">With both players on one screen, the private window shows both players' secrets. For real secrets, each of you should run your own copy in "Just me" mode.</p>
@@ -515,7 +527,9 @@ function render() {
         <button class="primary" id="btn-continue">Continue</button></div>`;
     }
     if (!done && state.phase !== 'spin' && !hideOffer) html += offerHTML();
-    if (state.phase === 'ability' && !hideOffer) html += myTurn() ? leftoverHTML() : `<div class="center-msg">${esc(pl.name)} is choosing an ability…</div>`;
+    if ((state.phase === 'ability' || state.phase === 'secretAbility') && !hideOffer) html += !myTurn()
+      ? `<div class="center-msg">${esc(pl.name)} is choosing an ability…</div>`
+      : state.phase === 'ability' ? leftoverHTML() : secretChoiceHTML();
     if (state.phase === 'reveal' && !myTurn()) html += `<div class="center-msg">${esc(pl.name)} is looking at their options…</div>`;
   }
 
@@ -566,7 +580,7 @@ function offerHTML() {
       <div class="meta"><div class="name">${myst ? `Mystery ${i + 1}` : esc(p.name)}</div>${myst ? '' : `<span class="bst">BST ${p.bst}</span>`}</div>
       ${myst && clue === 'game' ? '' : `<div class="types">${p.types.map(typeChip).join('')}</div>`}
       ${myst && clue !== 'types' ? `<div class="debut">First appeared in<b>${esc(gameName(p))}</b></div>` : ''}
-      ${s.abilityRule === 'secret' && !myst ? `<div class="secret-note">Random ability: ${s.online && !mine ? 'hidden' : isHidden(state.turn) ? `<b>${esc(abilName(o.rand))}</b> · ${esc(abilDesc(o.rand))}` : 'see private window'}</div>` : ''}
+      ${s.abilityRule === 'secret' && !myst && state.phase === 'offer' ? `<div class="secret-note">${randList(o).length > 1 ? `${randList(o).length} random abilities` : 'A random ability'}, revealed after you pick</div>` : ''}
       ${myst ? '' : detailsHTML(p, { noAbilities: s.abilityRule === 'secret', open: offerStatsOpen })}
       ${choosing ? `<button class="primary pick" data-pick="${i}">Pick ${myst ? `option ${i + 1}` : esc(p.name)}</button>` : ''}
     </div>`;
@@ -574,6 +588,16 @@ function offerHTML() {
   const rr = choosing && s.rerolls > 0 ? `<div class="row" style="justify-content:flex-end"><button id="btn-reroll" ${pl.rerolls ? '' : 'disabled'}>Reroll these (${pl.rerolls} left)</button></div>` : '';
   const head = s.online && !mine ? `<h3>${esc(pl.name)}'s options${state.phase === 'offer' ? ` · they're choosing` : ''}</h3>` : '';
   return head + rr + `<div class="offer">${cards}</div>`;
+}
+// Choosing one of the picked Pokémon's random abilities. Names stay in the private window unless
+// this player's turn is already behind the cover (one-screen hidden picks).
+function secretChoiceHTML() {
+  const o = state.offer[state.picked], p = BY_PID.get(o.pid), r = randList(o);
+  const showNames = isHidden(state.turn);
+  return `<div class="ability-choice"><h3>Choose ${esc(p.name)}'s ability</h3>
+    <p class="muted">${showNames ? 'Pick one of its random abilities.' : 'The abilities are in your private window. Choose there, or click the matching number here.'}</p>
+    <div class="ability-options">${r.map((a, k) => `<button class="ability-opt" data-secret="${k}">
+      <b>${showNames ? esc(abilName(a)) : `Ability ${k + 1}`}</b>${showNames ? `<span>${esc(abilDesc(a))}</span>` : ''}</button>`).join('')}</div></div>`;
 }
 function leftoverHTML() {
   const picked = BY_PID.get(state.offer[state.picked].pid);
@@ -618,6 +642,7 @@ function teamHTML(p, i) {
 function bindDraft() {
   const app = $('#app');
   app.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => act('pick', { i: +b.dataset.pick })));
+  app.querySelectorAll('[data-secret]').forEach(b => b.addEventListener('click', () => act('secret', { k: +b.dataset.secret })));
   app.querySelectorAll('[data-aid]').forEach(b => b.addEventListener('click', () => act('leftover', { aid: +b.dataset.aid, src: +b.dataset.from })));
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
   on('btn-spin', () => { if (!spinning) act('spin'); });
@@ -776,7 +801,9 @@ const PRIVATE_CSS = `body{margin:0;background:#12131a;color:#e8e9f0;font:15px/1.
 h1{font-size:18px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 8px;color:#c9b6ff}.muted{color:#9a9db0;font-size:13px}
 .o{display:flex;gap:10px;align-items:center;background:#1b1d27;border:1px solid #2f3344;border-radius:10px;padding:8px 10px;margin:6px 0}
 .o img{width:56px;height:56px;object-fit:contain}.o b{font-size:15px}.o .d{color:#9a9db0;font-size:13px}.ab{color:#d7c8ff;font-weight:700}
-.empty{color:#9a9db0;font-style:italic}`;
+.empty{color:#9a9db0;font-style:italic}.ra{margin-top:4px}
+.pick{display:block;width:100%;text-align:left;font:inherit;color:#e8e9f0;background:#232634;border:1px solid #5c4a8f;border-radius:10px;padding:10px 12px;margin:6px 0;cursor:pointer}
+.pick:hover{background:#2c2840;border-color:#8f63f2}`;
 function openPrivate() {
   privWin = window.open('', 'sv-draft-private', 'width=480,height=760');
   if (!privWin) { alert('The browser blocked the window. Allow pop-ups for this page and try again.'); return; }
@@ -801,14 +828,18 @@ function renderPrivate() {
   if (isHidden(state.turn) && state.phase !== 'done') {
     h += `<h2>${esc(pl.name)}'s turn</h2><p class="empty">${esc(pl.name)}'s picks are secret, so their options aren't shown here.</p>`;
   } else if (state.phase === 'offer' && state.offer.length) {
-    h += `<h2>${esc(pl.name)}'s options right now</h2>`;
+    h += `<h2>${esc(whose(pl.name))} options right now</h2><p class="muted">Pick a Pokémon in the main window. Its random abilities appear here once you've picked it.</p>`;
     state.offer.forEach((o, i) => {
       const p = BY_PID.get(o.pid);
       const clue = s.mysteryClue || 'types';
       const hint = [clue !== 'game' ? p.types.map(cap).join('/') : '', clue !== 'types' ? gameName(p) : ''].filter(Boolean).join(', ');
       const label = s.mystery ? `Mystery ${i + 1} (${esc(hint)})` : esc(p.name);
-      h += `<div class="o">${s.mystery ? '' : imgTag(p.pid)}<div><b>${label}</b><div>Ability: <span class="ab">${esc(abilName(o.rand))}</span></div><div class="d">${esc(abilDesc(o.rand))}</div></div></div>`;
+      h += `<div class="o">${s.mystery ? '' : imgTag(p.pid)}<div><b>${label}</b><div class="d">Random abilities show here after you pick</div></div></div>`;
     });
+  } else if (state.phase === 'secretAbility') {
+    const o = state.offer[state.picked], p = BY_PID.get(o.pid);
+    h += `<h2>Choose ${esc(p.name)}'s ability</h2>`;
+    h += randList(o).map((a, k) => `<button class="pick" data-k="${k}"><span class="ab">${k + 1}. ${esc(abilName(a))}</span><div class="d">${esc(abilDesc(a))}</div></button>`).join('');
   } else if (state.phase === 'spin') {
     h += `<h2>${esc(pl.name)} is spinning…</h2><p class="empty">Options show up here after the spin.</p>`;
   } else if (state.phase === 'done') {
@@ -817,7 +848,7 @@ function renderPrivate() {
   state.players.forEach((p, pi) => {
     if (isHidden(pi)) { h += `<h2>${esc(p.name)}'s team abilities</h2><p class="empty">Hidden until the teams are revealed.</p>`; return; }
     const secrets = p.team.filter(m => m.secret);
-    h += `<h2>${esc(p.name)}'s team abilities</h2>`;
+    h += `<h2>${esc(whose(p.name))} team abilities</h2>`;
     if (!secrets.length) { h += '<p class="empty">None yet.</p>'; return; }
     secrets.forEach(m => {
       const mon = BY_PID.get(m.pid);
@@ -825,6 +856,7 @@ function renderPrivate() {
     });
   });
   root.innerHTML = h;
+  root.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => act('secret', { k: +b.dataset.k })));
 }
 
 /* ---------------- top bar ---------------- */
