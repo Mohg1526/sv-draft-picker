@@ -40,7 +40,7 @@ const MODES = [
   { id: 'type', name: 'Type Wheel', desc: 'Spin your type wheel, then pick from three Pokémon of that type.', set: { pool: 'type', abilityRule: 'normal', mystery: false, budget: 0 } },
   { id: 'secret', name: 'Secret Abilities', desc: 'Each option gets a random ability, shown only in the private window.', set: { pool: 'any', abilityRule: 'secret', mystery: false, budget: 0 } },
   { id: 'leftover', name: 'Ability Swap', desc: 'Pick one, then give it an ability from one of the two you passed on.', set: { pool: 'any', abilityRule: 'leftover', mystery: false, budget: 0 } },
-  { id: 'mystery', name: 'Mystery Box', desc: 'Black silhouettes and base stats only. Names show after you pick.', set: { pool: 'any', abilityRule: 'normal', mystery: true, budget: 0 } },
+  { id: 'mystery', name: 'Mystery Box', desc: 'Only the types are shown. The Pokémon is revealed after you pick.', set: { pool: 'any', abilityRule: 'normal', mystery: true, budget: 0 } },
   { id: 'budget', name: 'Stat Budget', desc: 'Every team has a total base-stat budget. Strong picks cost you later.', set: { pool: 'any', abilityRule: 'normal', mystery: false, budget: 3800 } },
 ];
 
@@ -73,6 +73,8 @@ const artFallback = pid => `https://raw.githubusercontent.com/PokeAPI/sprites/ma
 function imgTag(pid, cls = '') {
   return `<img src="${art(pid)}" class="${cls}" alt="" loading="lazy" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='${artFallback(pid)}'}">`;
 }
+// Mystery Box card background: a blend of the Pokémon's type colours, nothing else to go on.
+const mysteryBg = types => `background:linear-gradient(135deg, ${TYPE_COLORS[types[0]]}55, ${TYPE_COLORS[types[1] || types[0]]}55), #1b1d27`;
 const typeChip = t => `<span class="type" style="background:${TYPE_COLORS[t]}">${t}</span>`;
 const regionName = id => (REGIONS.find(r => r.id === id) || {}).name || id;
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -290,18 +292,18 @@ function abilitiesHTML(p) {
 function formBody(p, hideAbilities) {
   return `${hideAbilities ? '' : `<div class="types" style="margin-bottom:6px">${p.types.map(typeChip).join('')}</div>`}${statsHTML(p)}${hideAbilities ? '' : abilitiesHTML(p)}`;
 }
-// Expandable details. opts.mystery hides everything but stats; opts.noAbilities hides the normal abilities.
+// Expandable details. opts.noAbilities hides the normal abilities.
 function detailsHTML(p, opts = {}) {
-  const hideAb = opts.mystery || opts.noAbilities;
+  const hideAb = opts.noAbilities;
   let inner;
-  if (p.forms && p.forms.length && !opts.mystery) {
+  if (p.forms && p.forms.length) {
     const all = [p, ...p.forms];
     inner = `<div class="form-tabs">${all.map((f, i) => `<button class="${i ? '' : 'on'}" data-form="${i}">${esc(i ? f.name : 'Base')}</button>`).join('')}</div>` +
       all.map((f, i) => `<div class="form-body ${i ? 'hidden' : ''}" data-form-body="${i}">${formBody(f, hideAb)}</div>`).join('');
   } else {
     inner = formBody(p, true) + (hideAb ? '' : abilitiesHTML(p));
   }
-  const label = opts.label || (opts.mystery ? 'Base stats' : hideAb ? 'Stats' : 'Stats & abilities');
+  const label = opts.label || (hideAb ? 'Stats' : 'Stats & abilities');
   return `<details class="more"${opts.open ? ' open' : ''}><summary>${label}</summary>${inner}</details>`;
 }
 
@@ -356,7 +358,7 @@ function renderSetup() {
         <p class="hint warn secretonly p2only">With both players on one screen, the private window shows both players' secrets. For real secrets, each of you should run your own copy in "Just me" mode.</p>
       </fieldset>
       <fieldset><legend>Extra twists</legend>
-        <div class="row"><label><input type="checkbox" name="mystery"> Mystery Box (silhouettes, names hidden until picked)</label></div>
+        <div class="row"><label><input type="checkbox" name="mystery"> Mystery Box (only types shown until picked)</label></div>
         <div class="row"><label>Rerolls per player <input type="number" name="rerolls" min="0" max="10"></label></div>
         <div class="row"><label>Base-stat budget per team <input type="number" name="budget" min="0" step="100" style="width:90px"></label><span class="muted">0 = off</span></div>
         <p class="hint">Budget: the team's base-stat totals added together can't go over this. Around 3800 for 8 Pokémon keeps things tight.</p>
@@ -524,11 +526,11 @@ function offerHTML() {
     const myst = s.mystery && state.phase === 'offer';
     const chosen = showPicked && state.picked === i, faded = showPicked && state.picked != null && !chosen;
     return `<div class="card ${chosen ? 'chosen' : ''} ${faded ? 'faded' : ''}">
-      <div class="art">${imgTag(p.pid, myst ? 'silhouette' : '')}</div>
-      <div class="meta"><div class="name">${myst ? '???' : esc(p.name)}</div><span class="bst">BST ${p.bst}</span></div>
-      ${myst ? '<div class="types"><span class="tag">types hidden</span></div>' : `<div class="types">${p.types.map(typeChip).join('')}</div>`}
+      ${myst ? `<div class="art mystery-art" style="${mysteryBg(p.types)}"><span>?</span></div>` : `<div class="art">${imgTag(p.pid)}</div>`}
+      <div class="meta"><div class="name">${myst ? `Mystery ${i + 1}` : esc(p.name)}</div>${myst ? '' : `<span class="bst">BST ${p.bst}</span>`}</div>
+      <div class="types">${p.types.map(typeChip).join('')}</div>
       ${s.abilityRule === 'secret' && !myst ? `<div class="secret-note">Random ability: ${s.online && !mine ? 'hidden' : isHidden(state.turn) ? `<b>${esc(abilName(o.rand))}</b> · ${esc(abilDesc(o.rand))}` : 'see private window'}</div>` : ''}
-      ${detailsHTML(p, { mystery: myst, noAbilities: s.abilityRule === 'secret', open: offerStatsOpen })}
+      ${myst ? '' : detailsHTML(p, { noAbilities: s.abilityRule === 'secret', open: offerStatsOpen })}
       ${choosing ? `<button class="primary pick" data-pick="${i}">Pick ${myst ? `option ${i + 1}` : esc(p.name)}</button>` : ''}
     </div>`;
   }).join('');
@@ -720,7 +722,7 @@ function renderPrivate() {
     h += `<h2>${esc(pl.name)}'s options right now</h2>`;
     state.offer.forEach((o, i) => {
       const p = BY_PID.get(o.pid);
-      const label = s.mystery ? `Option ${i + 1}` : esc(p.name);
+      const label = s.mystery ? `Mystery ${i + 1} (${p.types.map(cap).join('/')})` : esc(p.name);
       h += `<div class="o">${s.mystery ? '' : imgTag(p.pid)}<div><b>${label}</b><div>Ability: <span class="ab">${esc(abilName(o.rand))}</span></div><div class="d">${esc(abilDesc(o.rand))}</div></div></div>`;
     });
   } else if (state.phase === 'spin') {
