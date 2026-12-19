@@ -95,6 +95,76 @@ const abilDesc = id => (ABIL[id] || {}).desc || '';
 const whose = n => /^(me|you)$/i.test(n) ? 'Your' : `${n}'s`;
 const clone = o => JSON.parse(JSON.stringify(o));
 
+/* ---------------- sound effects ----------------
+   Made on the fly with the Web Audio API, so there are no sound files to load. */
+const SFX = (() => {
+  const KEY = 'sv-draft-picker-muted';
+  let ctx = null, out = null, muted = false;
+  try { muted = localStorage.getItem(KEY) === '1'; } catch (e) { }
+  function ac() {
+    if (!ctx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (!C) return null;
+      ctx = new C(); out = ctx.createGain(); out.gain.value = 0.55; out.connect(ctx.destination);
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  function tone(freq, dur, { type = 'sine', vol = 0.2, at = 0, to = null, attack = 0.005 } = {}) {
+    if (muted) return;
+    const c = ac(); if (!c) return;
+    const t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.03);
+  }
+  function whoosh(dur, { vol = 0.12, from = 500, to = 2500, at = 0 } = {}) {
+    if (muted) return;
+    const c = ac(); if (!c) return;
+    const t = c.currentTime + at, len = Math.floor(c.sampleRate * dur);
+    const buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = buf; f.type = 'bandpass'; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(out); src.start(t); src.stop(t + dur + 0.03);
+  }
+  return {
+    unlock: () => { if (!muted) ac(); },
+    get muted() { return muted; },
+    setMuted(m) { muted = m; try { localStorage.setItem(KEY, m ? '1' : '0'); } catch (e) { } if (!m) ac(); },
+    tick: () => { tone(1900, 0.025, { type: 'square', vol: 0.045 }); tone(170, 0.04, { type: 'triangle', vol: 0.09 }); },
+    spin: () => whoosh(0.45, { vol: 0.14, from: 300, to: 2600 }),
+    land: () => { tone(988, 0.7, { vol: 0.2 }); tone(1480, 0.9, { vol: 0.12, at: 0.07 }); tone(1976, 0.6, { vol: 0.05, at: 0.12 }); },
+    pick: () => tone(440, 0.16, { type: 'triangle', vol: 0.28, to: 880 }),
+    select: () => { tone(1320, 0.06, { type: 'square', vol: 0.05 }); tone(1760, 0.12, { vol: 0.12, at: 0.04 }); },
+    flip: () => [660, 880, 1175].forEach((f, i) => tone(f, 0.35, { vol: 0.13, at: i * 0.07 })),
+    reroll: () => whoosh(0.35, { vol: 0.13, from: 3000, to: 400 }),
+    turn: () => { tone(784, 0.18, { vol: 0.15 }); tone(1047, 0.32, { vol: 0.15, at: 0.13 }); },
+    done: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i === 3 ? 0.8 : 0.2, { type: 'triangle', vol: 0.22, at: i * 0.15 })),
+    reveal: () => { [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, 0.5, { type: 'triangle', vol: 0.16, at: i * 0.09 })); whoosh(0.6, { vol: 0.08, from: 800, to: 4000 }); },
+  };
+})();
+// browsers only allow sound after the first click or key press
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => SFX.unlock(), { capture: true }));
+// Sounds for changes that can come from either player (online the other player's moves arrive as new state)
+let prevSig = null;
+function playStateSounds() {
+  if (!state) { prevSig = null; return; }
+  const s = state.settings;
+  const sig = { phase: state.phase, revealed: state.revealed, turn: state.turn, picks: state.players.reduce((a, p) => a + p.team.length, 0) };
+  const p = prevSig; prevSig = sig;
+  if (!p) return;
+  if (sig.phase === 'done' && p.phase !== 'done') SFX.done();
+  else if (sig.revealed && !p.revealed) SFX.reveal();
+  else if (myTurn() && sig.phase !== p.phase && (sig.phase === 'reveal' || (sig.phase === 'ability' && s.mystery && s.mysteryReveal !== false))) SFX.flip();
+  else if (s.online && sig.phase !== 'done' && myTurn() && sig.turn !== p.turn) SFX.turn();
+}
+
 // Secret picks: a hidden player's team and log stay locked until "Reveal teams".
 const ONLINE = () => !!(state && state.settings.online);
 const me = () => (net ? net.me : null);
@@ -270,6 +340,7 @@ function skipEmpty() {
 const TURN_ACTIONS = new Set(['pick', 'leftover', 'secret', 'spin', 'reroll', 'skip', 'curtain', 'continue']);
 function act(type, args = {}) {
   const a = { type, ...args };
+  ({ pick: SFX.pick, leftover: SFX.select, secret: SFX.select, reroll: SFX.reroll, continue: SFX.select, curtain: SFX.select, undo: SFX.select }[type] || (() => { }))();
   if (net && net.role === 'guest') { netSend({ type: 'action', action: a }); return; }
   applyAction(a, net ? net.me : null);
 }
@@ -478,6 +549,7 @@ function renderSetup() {
 /* ---------------- rendering: draft ---------------- */
 function render() {
   updateTopButtons();
+  playStateSounds();
   if (!state) { if (net) renderLobby(); else renderSetup(); renderPrivate(); return; }
   const s = state.settings, pl = curPlayer(), app = $('#app');
   const done = state.phase === 'done';
@@ -784,13 +856,19 @@ function animateSpin(anim) {
   spinning = true;
   const btn = $('#btn-spin'); if (btn) btn.disabled = true;
   const dur = 4200, t0 = performance.now(), ease = t => 1 - Math.pow(1 - t, 4);
-  let finished = false;
-  const finish = () => { if (finished) return; finished = true; spinning = false; render(); };
+  const seg = TAU / anim.items.length;
+  const slotAt = a => Math.floor((((-a) % TAU) + TAU) % TAU / seg); // which slot is under the pointer
+  let finished = false, lastSlot = slotAt(anim.start), lastTick = 0;
+  SFX.spin();
+  const finish = () => { if (finished) return; finished = true; spinning = false; SFX.land(); render(); };
   setTimeout(finish, dur + 60); // a timer ends the spin even if the browser pauses the animation
   const step = now => {
     if (finished) return;
     const t = Math.min(1, (now - t0) / dur);
-    drawWheel(anim.player, anim.items, anim.start + (anim.end - anim.start) * ease(t));
+    const a = anim.start + (anim.end - anim.start) * ease(t);
+    drawWheel(anim.player, anim.items, a);
+    const slot = slotAt(a);
+    if (slot !== lastSlot) { lastSlot = slot; if (now - lastTick > 28) { lastTick = now; SFX.tick(); } } // tick per slot, slowing with the wheel
     if (t < 1) requestAnimationFrame(step); else finish();
   };
   requestAnimationFrame(step);
@@ -870,6 +948,10 @@ function updateTopButtons() {
   if (net) { pill.textContent = `Online · ${net.code} · ${net.status === 'connected' ? 'connected' : net.status === 'error' ? 'problem' : 'not connected'}`; pill.className = 'net-pill ' + net.status; }
 }
 $('#btn-private').addEventListener('click', openPrivate);
+const soundBtn = $('#btn-sound');
+const showSound = () => { soundBtn.textContent = SFX.muted ? '🔇 Sound off' : '🔊 Sound on'; };
+soundBtn.addEventListener('click', () => { SFX.setMuted(!SFX.muted); showSound(); if (!SFX.muted) SFX.select(); });
+showSound();
 $('#btn-undo').addEventListener('click', () => { if (!spinning) act('undo'); });
 $('#btn-new').addEventListener('click', () => {
   if (spinning) return;
