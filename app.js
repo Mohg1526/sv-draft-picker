@@ -98,14 +98,16 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const ONLINE = () => !!(state && state.settings.online);
 const me = () => (net ? net.me : null);
 const myTurn = () => !ONLINE() || state.turn === me();
+// Mystery Box picks are always hidden from the other player, whatever "Secret picks" says.
+function hideRule(s) { return s.mystery && s.players === 2 ? 'both' : (s.hidePicks || 'none'); }
 function isHidden(i) {
   if (!state || state.revealed || state.players.length < 2) return false;
-  const h = state.settings.hidePicks;
-  if (!h || h === 'none') return false;
+  const h = hideRule(state.settings);
+  if (h === 'none') return false;
   if (state.settings.online) return i !== me(); // online: you only ever see your own picks
   return h === 'both' || (h === 'p2' && i === 1);
 }
-const anyHidden = () => state.players.length === 2 && state.settings.hidePicks && state.settings.hidePicks !== 'none';
+const anyHidden = () => state.players.length === 2 && hideRule(state.settings) !== 'none';
 const logText = (l, i) => typeof l === 'string' ? l : (isHidden(l.p) ? `${state.players[l.p].name} made a pick` : l.t);
 
 /* ---------------- pool logic ---------------- */
@@ -374,6 +376,7 @@ function renderSetup() {
         <div class="row mysteryonly"><label>Clue <select name="mysteryClue">
           <option value="types">Types only</option><option value="game">Game it first appeared in</option>
           <option value="both">Types and game</option></select></label></div>
+        <p class="hint" id="myst-hide-hint">With Mystery Box on, each player's picks stay hidden from the other until "Reveal teams".</p>
         <div class="row"><label>Rerolls per player <input type="number" name="rerolls" min="0" max="10"></label></div>
         <div class="row"><label>Base-stat budget per team <input type="number" name="budget" min="0" step="100" style="width:90px"></label><span class="muted">0 = off</span></div>
         <p class="hint">Budget: the team's base-stat totals added together can't go over this. Around 3800 for 8 Pokémon keeps things tight.</p>
@@ -423,6 +426,7 @@ function renderSetup() {
     form.querySelectorAll('.localonly').forEach(e => { if (v.online) e.classList.add('hidden'); });
     form.querySelectorAll('.netonly').forEach(e => e.classList.toggle('hidden', !v.online));
     form.querySelectorAll('.mysteryonly').forEach(e => e.classList.toggle('hidden', !v.mystery));
+    $('#myst-hide-hint').classList.toggle('hidden', !(v.mystery && v.players === 2));
     $('#btn-start').textContent = v.online ? 'Host online game' : 'Start draft';
     form.querySelectorAll('.wheelonly').forEach(e => e.classList.toggle('hidden', v.pool === 'any'));
     form.querySelectorAll('.regiononly').forEach(e => e.classList.toggle('hidden', v.pool !== 'region'));
@@ -469,7 +473,7 @@ function render() {
   if (s.mystery) tags.push({ types: 'Clue: types', game: 'Clue: debut game', both: 'Clue: types + game' }[s.mysteryClue || 'types']);
   if (s.budget) tags.push(`Budget ${s.budget}`);
   if (s.online) tags.push('Online');
-  if (anyHidden()) tags.push(s.online ? 'Picks hidden from each other' : s.hidePicks === 'both' ? 'Hidden picks' : `${state.players[1].name}'s picks hidden`);
+  if (anyHidden()) tags.push(s.online ? 'Picks hidden from each other' : hideRule(s) === 'both' ? 'Hidden picks' : `${state.players[1].name}'s picks hidden`);
   if (s.legendary) tags.push('Legendaries'); if (s.mythical) tags.push('Mythicals');
   if (s.stage !== 'any') tags.push({ final: 'Fully evolved', nfe: 'Not fully evolved', unevolved: 'First stage' }[s.stage]);
 
@@ -540,7 +544,7 @@ function offerHTML() {
   const showPicked = !(s.online && isHidden(state.turn)); // online you never see which one they took
   const cards = state.offer.map((o, i) => {
     const p = BY_PID.get(o.pid);
-    const myst = s.mystery && state.phase === 'offer';
+    const myst = s.mystery && (state.phase === 'offer' || !mine);
     const clue = s.mysteryClue || 'types';
     const chosen = showPicked && state.picked === i, faded = showPicked && state.picked != null && !chosen;
     return `<div class="card ${chosen ? 'chosen' : ''} ${faded ? 'faded' : ''}">
