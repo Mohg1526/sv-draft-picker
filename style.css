@@ -178,3 +178,5 @@ textarea.export { width: 100%; min-height: 220px; background: var(--panel-2); co
 .card .art.mystery-art.short { aspect-ratio: 2.2; }
 .card .art.mystery-art.short span { font-size: 64px; }
 .stat-clue { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; }
+
+.landed { font-size: 13px; font-weight: 700; color: #fff; padding: 3px 12px; border-radius: 99px; text-shadow: 0 1px 2px rgba(0,0,0,.4); }

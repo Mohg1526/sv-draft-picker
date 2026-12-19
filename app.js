@@ -44,6 +44,10 @@ const STAT_LABELS = [['hp', 'HP'], ['atk', 'Atk'], ['def', 'Def'], ['spa', 'SpA'
 const FORM_LOCKED = new Set(['Multitype', 'Stance Change', 'Schooling', 'Shields Down', 'Disguise', 'Battle Bond',
   'Power Construct', 'RKS System', 'Comatose', 'Gulp Missile', 'Ice Face', 'Hunger Switch', 'Zero to Hero',
   'Commander', 'Tera Shift', 'Teraform Zero', 'As One', 'Embody Aspect', 'Zen Mode']);
+// Abilities that only do something with a partner next to you, so they're useless in Singles
+const DOUBLES_ONLY = new Set(['Plus', 'Minus', 'Healer', 'Friend Guard', 'Telepathy', 'Symbiosis', 'Battery', 'Power Spot',
+  'Receiver', 'Power of Alchemy', 'Costar', 'Hospitality', 'Curious Medicine']);
+const singlesOk = (id, s) => s.allowDoubles || !DOUBLES_ONLY.has((ABIL[id] || {}).name);
 const BROKEN = ['Wonder Guard', 'Huge Power', 'Pure Power', 'Shadow Tag', 'Arena Trap', 'Moody'];
 
 const MODES = [
@@ -61,7 +65,7 @@ const MODES = [
 const DEFAULTS = {
   mode: 'classic', players: 2, p1: 'Me', p2: 'Opponent', first: 'p1', picks: 8, choices: 3,
   pool: 'any', repeatWheel: false, hisuiSlot: false,
-  abilityRule: 'normal', banBroken: false, secretCount: 3, secretPrivate: false,
+  abilityRule: 'normal', banBroken: false, secretCount: 3, secretPrivate: false, allowDoubles: false,
   mystery: false, mysteryClue: 'types', mysteryReveal: true, rerolls: 0, budget: 0,
   legendary: false, mythical: false, paradox: true, ultraBeast: true, stage: 'any', noDupes: true, hidePicks: 'p2',
 };
@@ -211,7 +215,7 @@ function availableWheel(pl) {
   return left;
 }
 function abilityPool(s) {
-  return Object.keys(ABIL).map(Number).filter(id => !FORM_LOCKED.has(ABIL[id].name) && !(s.banBroken && BROKEN.includes(ABIL[id].name)));
+  return Object.keys(ABIL).map(Number).filter(id => !FORM_LOCKED.has(ABIL[id].name) && !(s.banBroken && BROKEN.includes(ABIL[id].name)) && singlesOk(id, s));
 }
 function takenSpecies() {
   const set = new Set();
@@ -456,6 +460,8 @@ function renderSetup() {
           <label><input type="radio" name="abilityRule" value="secret"> Random abilities: pick the Pokémon, then one of its random abilities</label>
           <label><input type="radio" name="abilityRule" value="leftover"> Take an ability from the ones you passed on</label>
         </div>
+        <div class="row abilonly"><label><input type="checkbox" name="allowDoubles"> Allow Doubles-only abilities</label></div>
+        <p class="hint abilonly">Off: abilities that only help a partner (${[...DOUBLES_ONLY].join(', ')}) never come up.</p>
         <div class="row secretonly"><label>Random abilities per option <input type="number" name="secretCount" min="1" max="4"></label></div>
         <div class="row secretonly"><label><input type="checkbox" name="secretPrivate"> Only show the ability names in the private window (for screen sharing)</label></div>
         <div class="row secretonly"><label><input type="checkbox" name="banBroken"> No game-breaking abilities</label></div>
@@ -521,6 +527,7 @@ function renderSetup() {
     $('#btn-start').textContent = v.online ? 'Host online game' : 'Start draft';
     form.querySelectorAll('.wheelonly').forEach(e => e.classList.toggle('hidden', v.pool === 'any'));
     form.querySelectorAll('.regiononly').forEach(e => e.classList.toggle('hidden', v.pool !== 'region'));
+    form.querySelectorAll('.abilonly').forEach(e => e.classList.toggle('hidden', v.abilityRule === 'normal'));
     form.querySelectorAll('.secretonly').forEach(e => e.classList.toggle('hidden', v.abilityRule !== 'secret' || (e.classList.contains('p2only') && v.players !== 2)));
     const n = basePool(v).length;
     $('#pool-count').textContent = `${n} Pokémon can show up`;
@@ -569,6 +576,10 @@ function render() {
   if (s.legendary) tags.push('Legendaries'); if (s.mythical) tags.push('Mythicals');
   if (s.stage !== 'any') tags.push({ final: 'Fully evolved', nfe: 'Not fully evolved', unevolved: 'First stage' }[s.stage]);
 
+  const anim = state.spinAnim;
+  const animPending = !done && anim && !animatedSpins.has(anim.id);
+  const holding = !!landHold && anim && landHold === anim.id;
+  const hideOffer = spinning || animPending || holding;
   let html = '';
   if (done) {
     html += `<div class="done-box"><div><h2 style="margin:0">Draft complete</h2><span class="muted">Time to build the teams and battle.</span></div>
@@ -581,14 +592,12 @@ function render() {
     const waiting = s.online && !myTurn() ? ` · waiting for ${esc(pl.name)}` : '';
     html += `<div class="turn-banner"><div><div class="who p${state.turn}">${who}</div>
       <div class="info">Pick ${picksDone + 1} of ${s.picks}${s.budget && !isHidden(state.turn) ? ` · Budget left ${s.budget - teamBST(pl)}` : ''}${waiting}</div></div>
-      <div class="tags">${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div>`;
+      <div class="tags">${hideOffer ? '' : landedChip()}${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div>`;
   }
 
   if (s.online && net && net.status !== 'connected') html += `<div class="net-warn">${esc(statusText())}</div>`;
-  const anim = state.spinAnim;
-  const animPending = !done && anim && !animatedSpins.has(anim.id);
-  const hideOffer = spinning || animPending;
-  if (!done && s.pool !== 'any') html += `<div class="wheels">${state.players.map((p, i) => wheelBoxHTML(p, i)).join('')}</div>`;
+  const showWheels = !done && s.pool !== 'any' && (state.phase === 'spin' || hideOffer);
+  if (showWheels) html += `<div class="wheels">${state.players.map((p, i) => wheelBoxHTML(p, i)).join('')}</div>`;
 
   const covered = !s.online && !done && !hideOffer && state.phase !== 'spin' && isHidden(state.turn) && !state.curtainOpen;
   if (covered) html += `<div class="curtain"><div class="lock">🔒</div><h3>${esc(pl.name)}'s options are hidden</h3>
@@ -619,6 +628,15 @@ function render() {
   });
   bindDraft();
   if (animPending && !spinning) animateSpin(anim);
+}
+// after the wheels go away, the banner keeps showing what this turn's spin landed on
+function landedChip() {
+  const s = state.settings;
+  if (s.pool === 'any' || !state.wheelResult || state.phase === 'spin' || spinning) return '';
+  const isRegion = s.pool === 'region';
+  const color = isRegion ? (REGIONS.find(r => r.id === state.wheelResult) || {}).color : TYPE_COLORS[state.wheelResult];
+  const label = isRegion ? regionName(state.wheelResult) : cap(state.wheelResult);
+  return `<span class="landed" style="background:${color}">${isRegion ? 'Region' : 'Type'}: ${esc(label)}</span>`;
 }
 function wheelBoxHTML(p, i) {
   const s = state.settings, active = i === state.turn;
@@ -691,6 +709,8 @@ function leftoverHTML() {
       opts.push({ aid: a.id, from: p.pid, fromName: masked ? `Mystery ${i + 1}` : p.name, hidden: a.hidden });
     });
   });
+  // drop Doubles-only abilities, unless that would leave nothing to choose
+  if (opts.some(o => singlesOk(o.aid, s))) opts.splice(0, opts.length, ...opts.filter(o => singlesOk(o.aid, s)));
   return `<div class="ability-choice"><h3>Give ${esc(picked.name)} an ability from the Pokémon you passed on</h3>
     <div class="ability-options">${opts.map(o => `<button class="ability-opt" data-aid="${o.aid}" data-from="${o.from}">
       <b>${esc(abilName(o.aid))}</b><span>${esc(abilDesc(o.aid))}</span><small>from ${esc(o.fromName)}${o.hidden ? ' (hidden ability)' : ''}</small></button>`).join('')}</div></div>`;
@@ -838,6 +858,9 @@ function drawWheel(i, items, angle, winner = -1) {
 let resizeTimer = null;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state && !spinning) render(); }, 150); });
 const TAU = Math.PI * 2;
+const SPIN_MS = 7500;     // how long a spin takes
+const LAND_HOLD_MS = 1600; // how long the landed wheel stays up before the options appear
+let landHold = null;       // id of the spin whose result is still being shown
 function doSpin() {
   if (state.phase !== 'spin') return;
   const pl = curPlayer(), items = availableWheel(pl);
@@ -846,7 +869,7 @@ function doSpin() {
   const start = pl.lastAngle || 0;
   // segment k sits under the pointer when angle = -(k + .5) * seg
   let end = -(target + 0.5) * seg + jitter;
-  end = end - TAU * Math.ceil((end - start) / TAU) - TAU * (5 + rand(3));
+  end = end - TAU * Math.ceil((end - start) / TAU) - TAU * (7 + rand(3));
   snapshot();
   const result = items[target].id;
   state.spinAnim = { id: Date.now().toString(36) + '-' + rand(1e9), player: state.turn, items, start, end, result };
@@ -862,12 +885,17 @@ function animateSpin(anim) {
   if (document.hidden) { render(); return; } // tab in the background: browsers pause animations, so just show the result
   spinning = true;
   const btn = $('#btn-spin'); if (btn) btn.disabled = true;
-  const dur = 4200, t0 = performance.now(), ease = t => 1 - Math.pow(1 - t, 4);
+  const dur = SPIN_MS, t0 = performance.now(), ease = t => 1 - Math.pow(1 - t, 5); // long, slow crawl at the end
   const seg = TAU / anim.items.length;
   const slotAt = a => Math.floor((((-a) % TAU) + TAU) % TAU / seg); // which slot is under the pointer
   let finished = false, lastSlot = slotAt(anim.start), lastTick = 0;
   SFX.spin();
-  const finish = () => { if (finished) return; finished = true; spinning = false; SFX.land(); render(); };
+  const finish = () => {
+    if (finished) return;
+    finished = true; spinning = false; SFX.land();
+    landHold = anim.id; render(); // show where it landed for a moment, then swap to the options
+    setTimeout(() => { if (landHold === anim.id) { landHold = null; render(); } }, LAND_HOLD_MS);
+  };
   setTimeout(finish, dur + 60); // a timer ends the spin even if the browser pauses the animation
   const step = now => {
     if (finished) return;
