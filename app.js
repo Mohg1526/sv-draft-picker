@@ -60,7 +60,7 @@ const DEFAULTS = {
   mode: 'classic', players: 2, p1: 'Me', p2: 'Opponent', first: 'p1', picks: 8, choices: 3,
   pool: 'any', repeatWheel: false, hisuiSlot: false,
   abilityRule: 'normal', banBroken: false,
-  mystery: false, mysteryClue: 'types', rerolls: 0, budget: 0,
+  mystery: false, mysteryClue: 'types', mysteryReveal: true, rerolls: 0, budget: 0,
   legendary: false, mythical: false, paradox: true, ultraBeast: true, stage: 'any', noDupes: true, hidePicks: 'p2',
 };
 
@@ -92,6 +92,7 @@ const regionName = id => (REGIONS.find(r => r.id === id) || {}).name || id;
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const abilName = id => (ABIL[id] || {}).name || '?';
 const abilDesc = id => (ABIL[id] || {}).desc || '';
+const whose = n => /^(me|you)$/i.test(n) ? 'Your' : `${n}'s`;
 const clone = o => JSON.parse(JSON.stringify(o));
 
 // Secret picks: a hidden player's team and log stay locked until "Reveal teams".
@@ -211,12 +212,15 @@ function finishPick(extra) {
   const pl = curPlayer(), o = state.offer[state.picked];
   pl.team.push({ pid: o.pid, ...extra });
   const p = BY_PID.get(o.pid);
+  const s = state.settings, showOthers = !s.mystery || s.mysteryReveal !== false;
   const passed = state.offer.filter((_, j) => j !== state.picked).map(x => BY_PID.get(x.pid).name);
   let line = `${pl.name} picked ${p.name}`;
   if (state.wheelResult) line += ` (${state.settings.pool === 'region' ? regionName(state.wheelResult) : cap(state.wheelResult)})`;
-  if (extra.from) line += ` with ${abilName(extra.ability)} from ${BY_PID.get(extra.from).name}`;
-  if (passed.length) line += ` · passed on ${passed.join(', ')}`;
+  if (extra.from) line += ` with ${abilName(extra.ability)} from ${showOthers ? BY_PID.get(extra.from).name : 'a mystery option'}`;
+  if (passed.length) line += showOthers ? ` · passed on ${passed.join(', ')}` : ` · passed on ${passed.length} mystery options`;
   state.log.unshift({ t: line, p: state.turn });
+  // Mystery Box: let the picker see what the other options were before the turn moves on
+  if (s.mystery && s.mysteryReveal !== false && !extra.from && state.offer.length > 1) { state.phase = 'reveal'; save(); render(); return; }
   advance();
 }
 function advance() {
@@ -253,7 +257,7 @@ function skipEmpty() {
 
 // Every change to the draft goes through act(). Online, the guest sends it to the host,
 // the host applies it and sends the new state back, so both screens stay identical.
-const TURN_ACTIONS = new Set(['pick', 'leftover', 'spin', 'reroll', 'skip', 'curtain']);
+const TURN_ACTIONS = new Set(['pick', 'leftover', 'spin', 'reroll', 'skip', 'curtain', 'continue']);
 function act(type, args = {}) {
   const a = { type, ...args };
   if (net && net.role === 'guest') { netSend({ type: 'action', action: a }); return; }
@@ -267,6 +271,7 @@ function applyAction(a, from) {
     case 'leftover': if (state.phase === 'ability') chooseLeftover(+a.aid, +a.src); break;
     case 'spin': doSpin(); break;
     case 'reroll': reroll(); break;
+    case 'continue': if (state.phase === 'reveal') advance(); break;
     case 'skip': skipEmpty(); break;
     case 'undo': undo(); break;
     case 'curtain': state.curtainOpen = true; save(); break;
@@ -376,6 +381,7 @@ function renderSetup() {
         <div class="row mysteryonly"><label>Clue <select name="mysteryClue">
           <option value="types">Types only</option><option value="game">Game it first appeared in</option>
           <option value="both">Types and game</option></select></label></div>
+        <div class="row mysteryonly"><label><input type="checkbox" name="mysteryReveal"> After you pick, see what the other options were (only you)</label></div>
         <p class="hint" id="myst-hide-hint">With Mystery Box on, each player's picks stay hidden from the other until "Reveal teams".</p>
         <div class="row"><label>Rerolls per player <input type="number" name="rerolls" min="0" max="10"></label></div>
         <div class="row"><label>Base-stat budget per team <input type="number" name="budget" min="0" step="100" style="width:90px"></label><span class="muted">0 = off</span></div>
@@ -485,7 +491,7 @@ function render() {
       <div id="export-area"></div>`;
   } else {
     const picksDone = pl.team.length;
-    const who = s.online && myTurn() ? 'Your turn' : `${esc(pl.name)}'s turn`;
+    const who = s.online && myTurn() ? 'Your turn' : `${esc(whose(pl.name))} turn`;
     const waiting = s.online && !myTurn() ? ` · waiting for ${esc(pl.name)}` : '';
     html += `<div class="turn-banner"><div><div class="who p${state.turn}">${who}</div>
       <div class="info">Pick ${picksDone + 1} of ${s.picks}${s.budget && !isHidden(state.turn) ? ` · Budget left ${s.budget - teamBST(pl)}` : ''}${waiting}</div></div>
@@ -503,8 +509,14 @@ function render() {
     <p class="muted">${esc(pl.name)}, click below when nobody else is looking. The options cover up again after you pick.</p>
     <button class="primary" id="btn-curtain">Show ${esc(pl.name)}'s options</button></div>`;
   else {
+    if (state.phase === 'reveal' && myTurn()) {
+      const got = BY_PID.get(state.offer[state.picked].pid);
+      html += `<div class="reveal-bar"><div><b>You got ${esc(got.name)}!</b> <span class="muted">Here's what the other options were. Only you can see this.</span></div>
+        <button class="primary" id="btn-continue">Continue</button></div>`;
+    }
     if (!done && state.phase !== 'spin' && !hideOffer) html += offerHTML();
     if (state.phase === 'ability' && !hideOffer) html += myTurn() ? leftoverHTML() : `<div class="center-msg">${esc(pl.name)} is choosing an ability…</div>`;
+    if (state.phase === 'reveal' && !myTurn()) html += `<div class="center-msg">${esc(pl.name)} is looking at their options…</div>`;
   }
 
   html += `<div class="teams">${state.players.map((p, i) => teamHTML(p, i)).join('')}</div>`;
@@ -513,7 +525,8 @@ function render() {
 
   if (!done && s.pool !== 'any') state.players.forEach((p, i) => {
     // right after a spin, keep showing the wheel as it landed (before the result is crossed off)
-    if (anim && anim.player === i && state.turn === i && state.phase !== 'spin' && state.wheelResult === anim.result) drawWheel(i, anim.items, anim.end);
+    if (anim && anim.player === i && state.turn === i && state.phase !== 'spin' && state.wheelResult === anim.result && !spinning)
+      drawWheel(i, anim.items, anim.end, anim.items.findIndex(it => it.id === anim.result));
     else drawWheel(i, availableWheel(p), p.lastAngle || 0);
   });
   bindDraft();
@@ -524,10 +537,11 @@ function wheelBoxHTML(p, i) {
   const used = s.repeatWheel ? [] : p.wheelUsed;
   const label = id => s.pool === 'region' ? regionName(id) : cap(id);
   const result = active && state.wheelResult && !spinning && !(state.spinAnim && !animatedSpins.has(state.spinAnim.id)) ? label(state.wheelResult) : '';
-  return `<div class="wheel-box ${active ? '' : 'inactive'}">
-    <div class="wheel-title">${esc(p.name)}'s ${s.pool} wheel</div>
-    <div class="wheel-wrap"><canvas width="600" height="600" id="wheel-${i}"></canvas><div class="wheel-pointer"></div></div>
-    <div class="wheel-result" id="wheel-result-${i}">${result ? esc(result) : ''}</div>
+  const resColor = result ? (s.pool === 'region' ? (REGIONS.find(r => r.id === state.wheelResult) || {}).color : TYPE_COLORS[state.wheelResult]) : '';
+  return `<div class="wheel-box ${active ? 'active' : 'inactive'}">
+    <div class="wheel-title">${s.online && i === me() ? 'Your' : esc(whose(p.name))} ${s.pool} wheel</div>
+    <div class="wheel-wrap"><canvas id="wheel-${i}"></canvas></div>
+    <div class="wheel-result" id="wheel-result-${i}" style="--res:${resColor || 'transparent'}">${result ? esc(result) : ''}</div>
     ${active && myTurn() ? `<button class="primary" id="btn-spin" ${state.phase !== 'spin' || spinning ? 'disabled' : ''}>Spin</button>`
       : active && state.phase === 'spin' ? `<button disabled>Waiting for ${esc(p.name)} to spin</button>` : '<button disabled>Waiting</button>'}
     <div class="used">${used.map(u => `<span class="tag">${esc(label(u))}</span>`).join('')}</div>
@@ -544,7 +558,7 @@ function offerHTML() {
   const showPicked = !(s.online && isHidden(state.turn)); // online you never see which one they took
   const cards = state.offer.map((o, i) => {
     const p = BY_PID.get(o.pid);
-    const myst = s.mystery && (state.phase === 'offer' || !mine);
+    const myst = s.mystery && (state.phase === 'offer' || !mine || (s.mysteryReveal === false && i !== state.picked));
     const clue = s.mysteryClue || 'types';
     const chosen = showPicked && state.picked === i, faded = showPicked && state.picked != null && !chosen;
     return `<div class="card ${chosen ? 'chosen' : ''} ${faded ? 'faded' : ''}">
@@ -565,13 +579,14 @@ function leftoverHTML() {
   const picked = BY_PID.get(state.offer[state.picked].pid);
   const opts = [];
   const seen = new Set();
+  const s = state.settings, masked = s.mystery && s.mysteryReveal === false;
   state.offer.forEach((o, i) => {
     if (i === state.picked) return;
     const p = BY_PID.get(o.pid);
     p.abilities.forEach(a => {
       const key = a.id;
       if (seen.has(key)) return; seen.add(key);
-      opts.push({ aid: a.id, from: p.pid, fromName: p.name, hidden: a.hidden });
+      opts.push({ aid: a.id, from: p.pid, fromName: masked ? `Mystery ${i + 1}` : p.name, hidden: a.hidden });
     });
   });
   return `<div class="ability-choice"><h3>Give ${esc(picked.name)} an ability from the Pokémon you passed on</h3>
@@ -609,6 +624,7 @@ function bindDraft() {
   on('btn-reroll', () => act('reroll'));
   on('btn-skip-empty', () => act('skip'));
   on('btn-curtain', () => act('curtain'));
+  on('btn-continue', () => act('continue'));
   on('btn-reveal', () => act('reveal'));
   on('btn-export', showExport);
   on('btn-again', () => act('again'));
@@ -651,29 +667,72 @@ function showExport() {
 }
 
 /* ---------------- wheel ---------------- */
-function drawWheel(i, items, angle) {
+function lighten(hex, amt) {
+  const n = parseInt(hex.slice(1), 16), f = c => Math.round(c + (255 - c) * amt);
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+// Draws one wheel. angle = how far it has turned; winner = index of the landed slot to light up.
+function drawWheel(i, items, angle, winner = -1) {
   const c = document.getElementById('wheel-' + i);
-  if (!c) return;
-  const ctx = c.getContext('2d'), R = 290, cx = 300, cy = 300;
-  ctx.clearRect(0, 0, 600, 600);
+  if (!c || !items.length) return;
+  const S = Math.round((c.clientWidth || 300) * 2);
+  if (c.width !== S) { c.width = S; c.height = S; }
+  const ctx = c.getContext('2d'), cx = S / 2, cy = S / 2;
+  const R = S / 2 - S * 0.075;           // leaves room for the rim and the pointer
   const n = items.length, seg = Math.PI * 2 / n;
-  ctx.save(); ctx.translate(cx, cy); ctx.rotate(angle);
+  ctx.clearRect(0, 0, S, S);
+  // rim
+  ctx.beginPath(); ctx.arc(cx, cy, R + S * 0.03, 0, Math.PI * 2);
+  ctx.fillStyle = '#0c0d13'; ctx.fill();
+  ctx.lineWidth = S * 0.008; ctx.strokeStyle = '#3d4258'; ctx.stroke();
   items.forEach((it, k) => {
-    const a0 = -Math.PI / 2 + k * seg;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, R, a0, a0 + seg); ctx.closePath();
-    ctx.fillStyle = it.color; ctx.fill();
-    ctx.strokeStyle = '#12131a'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.save(); ctx.rotate(a0 + seg / 2);
-    ctx.fillStyle = '#fff'; ctx.font = `bold ${n > 12 ? 26 : 32}px Segoe UI, sans-serif`;
-    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 4;
-    ctx.fillText(it.label, R - 18, 0);
+    const a0 = -Math.PI / 2 + k * seg + angle;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, a0, a0 + seg); ctx.closePath();
+    const g = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R);
+    g.addColorStop(0, lighten(it.color, 0.28)); g.addColorStop(1, it.color);
+    ctx.fillStyle = g; ctx.fill();
+    if (winner >= 0 && k !== winner) { ctx.fillStyle = 'rgba(8,9,14,.6)'; ctx.fill(); }
+    ctx.lineWidth = S * 0.004; ctx.strokeStyle = 'rgba(12,13,19,.85)'; ctx.stroke();
+    // label: reads outward on the right half, flipped on the left half so it is never upside down
+    const mid = a0 + seg / 2, flip = Math.cos(mid) < -0.02;
+    const maxLen = R * 0.6, maxH = Math.min(S * 0.055, 2 * Math.sin(seg / 2) * R * 0.62 * 0.78);
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(flip ? mid + Math.PI : mid);
+    let fs = maxH; ctx.font = `800 ${fs}px "Segoe UI", system-ui, sans-serif`;
+    const w = ctx.measureText(it.label).width;
+    if (w > maxLen) { fs *= maxLen / w; ctx.font = `800 ${fs}px "Segoe UI", system-ui, sans-serif`; }
+    ctx.textBaseline = 'middle'; ctx.textAlign = flip ? 'left' : 'right';
+    const x = flip ? -R * 0.9 : R * 0.9;
+    ctx.lineJoin = 'round'; ctx.lineWidth = fs * 0.22; ctx.strokeStyle = 'rgba(0,0,0,.45)';
+    ctx.strokeText(it.label, x, 0);
+    ctx.fillStyle = winner >= 0 && k !== winner ? 'rgba(255,255,255,.5)' : '#fff';
+    ctx.fillText(it.label, x, 0);
     ctx.restore();
   });
-  ctx.restore();
-  ctx.beginPath(); ctx.arc(cx, cy, 34, 0, Math.PI * 2); ctx.fillStyle = '#1b1d27'; ctx.fill();
-  ctx.lineWidth = 4; ctx.strokeStyle = '#e8e9f0'; ctx.stroke();
+  // pegs on the rim between slots
+  for (let k = 0; k < n; k++) {
+    const b = -Math.PI / 2 + k * seg + angle, pr = R + S * 0.015;
+    ctx.beginPath(); ctx.arc(cx + Math.cos(b) * pr, cy + Math.sin(b) * pr, S * 0.008, 0, Math.PI * 2);
+    ctx.fillStyle = '#d9dbe6'; ctx.fill();
+  }
+  // a soft shine over the top half
+  const sh = ctx.createLinearGradient(0, cy - R, 0, cy + R);
+  sh.addColorStop(0, 'rgba(255,255,255,.10)'); sh.addColorStop(.5, 'rgba(255,255,255,0)');
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fillStyle = sh; ctx.fill();
+  // hub
+  const hr = R * 0.16, hg = ctx.createRadialGradient(cx - hr * .3, cy - hr * .3, hr * .1, cx, cy, hr);
+  hg.addColorStop(0, '#3a3f55'); hg.addColorStop(1, '#15161f');
+  ctx.beginPath(); ctx.arc(cx, cy, hr, 0, Math.PI * 2); ctx.fillStyle = hg; ctx.fill();
+  ctx.lineWidth = S * 0.01; ctx.strokeStyle = '#e8e9f0'; ctx.stroke();
+  // pointer at the top, pointing down into the wheel
+  const pw = S * 0.045, top = S * 0.012, tip = cy - R + S * 0.05;
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = S * 0.015; ctx.shadowOffsetY = S * 0.004;
+  ctx.beginPath(); ctx.moveTo(cx - pw, top); ctx.lineTo(cx + pw, top); ctx.lineTo(cx, tip); ctx.closePath();
+  ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.restore();
+  ctx.beginPath(); ctx.arc(cx, top + pw * 0.55, pw * 0.32, 0, Math.PI * 2); ctx.fillStyle = '#f2564b'; ctx.fill();
 }
+// redraw at the new size when the window changes
+let resizeTimer = null;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state && !spinning) render(); }, 150); });
 const TAU = Math.PI * 2;
 function doSpin() {
   if (state.phase !== 'spin') return;
