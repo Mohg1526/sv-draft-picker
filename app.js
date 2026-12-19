@@ -49,7 +49,7 @@ const MODES = [
   { id: 'classic', name: 'Classic', desc: 'Three random Pokémon, pick one.', set: { pool: 'any', abilityRule: 'normal', mystery: false, budget: 0 } },
   { id: 'region', name: 'Region Wheel', desc: 'Spin your region wheel, then pick from three Pokémon from that region.', set: { pool: 'region', abilityRule: 'normal', mystery: false, budget: 0 } },
   { id: 'type', name: 'Type Wheel', desc: 'Spin your type wheel, then pick from three Pokémon of that type.', set: { pool: 'type', abilityRule: 'normal', mystery: false, budget: 0 } },
-  { id: 'secret', name: 'Secret Abilities', desc: 'Each option rolls three random abilities, shown only in the private window. Pick a Pokémon, then one of its three.', set: { pool: 'any', abilityRule: 'secret', mystery: false, budget: 0 } },
+  { id: 'secret', name: 'Secret Abilities', desc: 'Each option rolls three random abilities. Pick a Pokémon, then choose one of its three.', set: { pool: 'any', abilityRule: 'secret', mystery: false, budget: 0 } },
   { id: 'leftover', name: 'Ability Swap', desc: 'Pick one, then give it an ability from one of the two you passed on.', set: { pool: 'any', abilityRule: 'leftover', mystery: false, budget: 0 } },
   { id: 'mystery', name: 'Mystery Box', desc: 'Only the types are shown. The Pokémon is revealed after you pick.', set: { pool: 'any', abilityRule: 'normal', mystery: true, mysteryClue: 'types', budget: 0 } },
   { id: 'debut', name: 'Debut Game', desc: 'Only the game each Pokémon first appeared in is shown. Pick from that.', set: { pool: 'any', abilityRule: 'normal', mystery: true, mysteryClue: 'game', budget: 0 } },
@@ -59,7 +59,7 @@ const MODES = [
 const DEFAULTS = {
   mode: 'classic', players: 2, p1: 'Me', p2: 'Opponent', first: 'p1', picks: 8, choices: 3,
   pool: 'any', repeatWheel: false, hisuiSlot: false,
-  abilityRule: 'normal', banBroken: false, secretCount: 3,
+  abilityRule: 'normal', banBroken: false, secretCount: 3, secretPrivate: false,
   mystery: false, mysteryClue: 'types', mysteryReveal: true, rerolls: 0, budget: 0,
   legendary: false, mythical: false, paradox: true, ultraBeast: true, stage: 'any', noDupes: true, hidePicks: 'p2',
 };
@@ -380,13 +380,13 @@ function renderSetup() {
       <fieldset><legend>Abilities</legend>
         <div class="radio-group">
           <label><input type="radio" name="abilityRule" value="normal"> Normal abilities</label>
-          <label><input type="radio" name="abilityRule" value="secret"> Secret random ability (private window)</label>
+          <label><input type="radio" name="abilityRule" value="secret"> Random abilities: pick the Pokémon, then one of its random abilities</label>
           <label><input type="radio" name="abilityRule" value="leftover"> Take an ability from the ones you passed on</label>
         </div>
         <div class="row secretonly"><label>Random abilities per option <input type="number" name="secretCount" min="1" max="4"></label></div>
+        <div class="row secretonly"><label><input type="checkbox" name="secretPrivate"> Only show the ability names in the private window (for screen sharing)</label></div>
         <div class="row secretonly"><label><input type="checkbox" name="banBroken"> No game-breaking abilities</label></div>
         <p class="hint secretonly">Banned when ticked: ${BROKEN.join(', ')}. Form-change abilities (Disguise, Zen Mode and so on) are never handed out.</p>
-        <p class="hint warn secretonly p2only">With both players on one screen, the private window shows both players' secrets. For real secrets, each of you should run your own copy in "Just me" mode.</p>
       </fieldset>
       <fieldset><legend>Extra twists</legend>
         <div class="row"><label><input type="checkbox" name="mystery"> Mystery Box (the Pokémon stays hidden until picked)</label></div>
@@ -593,11 +593,11 @@ function offerHTML() {
 // this player's turn is already behind the cover (one-screen hidden picks).
 function secretChoiceHTML() {
   const o = state.offer[state.picked], p = BY_PID.get(o.pid), r = randList(o);
-  const showNames = isHidden(state.turn);
-  return `<div class="ability-choice"><h3>Choose ${esc(p.name)}'s ability</h3>
-    <p class="muted">${showNames ? 'Pick one of its random abilities.' : 'The abilities are in your private window. Choose there, or click the matching number here.'}</p>
+  const showNames = isHidden(state.turn) || !state.settings.secretPrivate;
+  return `<div class="ability-choice"><h3>Give ${esc(p.name)} one of its ${r.length} random abilities</h3>
+    ${showNames ? '' : '<p class="muted">The abilities are in your private window. Choose there, or click the matching number here.</p>'}
     <div class="ability-options">${r.map((a, k) => `<button class="ability-opt" data-secret="${k}">
-      <b>${showNames ? esc(abilName(a)) : `Ability ${k + 1}`}</b>${showNames ? `<span>${esc(abilDesc(a))}</span>` : ''}</button>`).join('')}</div></div>`;
+      <b>${showNames ? esc(abilName(a)) : `Ability ${k + 1}`}</b>${showNames ? `<span>${esc(abilDesc(a))}</span><small>random ability ${k + 1}</small>` : ''}</button>`).join('')}</div></div>`;
 }
 function leftoverHTML() {
   const picked = BY_PID.get(state.offer[state.picked].pid);
@@ -627,7 +627,7 @@ function teamHTML(p, i) {
     const mon = BY_PID.get(m.pid);
     let ab;
     if (m.ability == null) ab = 'Normal abilities';
-    else if (m.secret && !state.revealed) ab = '<b>🔒 Secret</b>';
+    else if (m.secret && !state.revealed && s.secretPrivate) ab = '<b>🔒 Secret</b>';
     else ab = `<b>${esc(abilName(m.ability))}</b>`;
     slots.push(`<div class="slot"><div class="top">${imgTag(mon.pid)}<div><div class="nm">${esc(mon.name)}</div>
       <div class="types">${mon.types.map(typeChip).join('')}</div></div></div>
