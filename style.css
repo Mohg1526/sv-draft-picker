@@ -180,3 +180,13 @@ textarea.export { width: 100%; min-height: 220px; background: var(--panel-2); co
 .stat-clue { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; }
 
 .landed { font-size: 13px; font-weight: 700; color: #fff; padding: 3px 12px; border-radius: 99px; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+
+.landed-banner { position: relative; overflow: hidden; text-align: center; border-radius: var(--radius); margin-bottom: 16px;
+  padding: 16px 20px 18px; border: 2px solid var(--c);
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--c) 55%, transparent), transparent 75%), var(--panel);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--c) 35%, transparent); animation: lb-in .45s ease-out; }
+.landed-banner .lb-kind { font-size: 13px; text-transform: uppercase; letter-spacing: .12em; color: #d6d8e4; }
+.landed-banner .lb-value { font-size: 46px; font-weight: 900; line-height: 1.1; color: #fff; letter-spacing: .02em;
+  text-shadow: 0 0 22px var(--c), 0 3px 6px rgba(0,0,0,.6); }
+.landed-banner .lb-sub { font-size: 14px; color: #c9cbd8; margin-top: 2px; }
+@keyframes lb-in { from { opacity: 0; transform: translateY(-10px) scale(.97); } to { opacity: 1; transform: none; } }

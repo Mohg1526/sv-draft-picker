@@ -599,6 +599,7 @@ function render() {
   const showWheels = !done && s.pool !== 'any' && (state.phase === 'spin' || hideOffer);
   if (showWheels) html += `<div class="wheels">${state.players.map((p, i) => wheelBoxHTML(p, i)).join('')}</div>`;
 
+  if (!done && !hideOffer) html += landedBanner();
   const covered = !s.online && !done && !hideOffer && state.phase !== 'spin' && isHidden(state.turn) && !state.curtainOpen;
   if (covered) html += `<div class="curtain"><div class="lock">🔒</div><h3>${esc(pl.name)}'s options are hidden</h3>
     <p class="muted">${esc(pl.name)}, click below when nobody else is looking. The options cover up again after you pick.</p>
@@ -637,6 +638,18 @@ function landedChip() {
   const color = isRegion ? (REGIONS.find(r => r.id === state.wheelResult) || {}).color : TYPE_COLORS[state.wheelResult];
   const label = isRegion ? regionName(state.wheelResult) : cap(state.wheelResult);
   return `<span class="landed" style="background:${color}">${isRegion ? 'Region' : 'Type'}: ${esc(label)}</span>`;
+}
+// big coloured banner above the choices: what this turn's spin landed on
+function landedBanner() {
+  const s = state.settings;
+  if (s.pool === 'any' || !state.wheelResult || state.phase === 'spin' || spinning) return '';
+  const isRegion = s.pool === 'region';
+  const color = isRegion ? (REGIONS.find(r => r.id === state.wheelResult) || {}).color : TYPE_COLORS[state.wheelResult];
+  const label = isRegion ? regionName(state.wheelResult) : cap(state.wheelResult);
+  const sub = isRegion ? `Every option this turn is from ${label}` : `Every option this turn is ${label} type`;
+  return `<div class="landed-banner" style="--c:${color}">
+    <div class="lb-kind">${myTurn() || !s.online ? 'You landed on' : `${esc(curPlayer().name)} landed on`}</div>
+    <div class="lb-value">${esc(label)}</div><div class="lb-sub">${esc(sub)}</div></div>`;
 }
 function wheelBoxHTML(p, i) {
   const s = state.settings, active = i === state.turn;
